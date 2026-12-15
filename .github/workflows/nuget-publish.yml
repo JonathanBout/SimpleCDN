@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      packages: write
+      id-token: write # required for NuGet trusted publishing (OIDC)
     steps:
     - name: Checkout
       uses: actions/checkout@v7
@@ -36,17 +36,22 @@ jobs:
     - name: Pack
       run: |
         dotnet pack --configuration Release --property:Version=${VERSION#v} --output . src/core/SimpleCDN.csproj
+    - name: NuGet login (trusted publishing)
+      uses: NuGet/login@v1
+      id: nuget-login
+      with:
+        user: JonathanBout
     - name: Push
       run: |
         dotnet nuget push SimpleCDN.${VERSION#v}.nupkg --api-key ${NUGET_API_KEY} --source https://api.nuget.org/v3/index.json
       env:
-        NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
 
   publish-redis-extension:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      packages: write
+      id-token: write # required for NuGet trusted publishing (OIDC)
     steps:
     - name: Checkout
       uses: actions/checkout@v7
@@ -62,8 +67,13 @@ jobs:
     - name: Pack
       run: |
         dotnet pack --configuration Release --property:Version=${VERSION#v} --output . extensions/Redis/SimpleCDN.Extensions.Redis.csproj
+    - name: NuGet login (trusted publishing)
+      uses: NuGet/login@v1
+      id: nuget-login
+      with:
+        user: JonathanBout
     - name: Push
       run: |
         dotnet nuget push SimpleCDN.Extensions.Redis.${VERSION#v}.nupkg --api-key ${NUGET_API_KEY} --source https://api.nuget.org/v3/index.json
       env:
-        NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
