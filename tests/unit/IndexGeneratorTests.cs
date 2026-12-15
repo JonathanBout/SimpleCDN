@@ -64,7 +64,7 @@ namespace SimpleCDN.Tests.Unit
 					hiddenFiles += files.Count(f => f.StartsWith('.')) + dirs.Count(d => d.StartsWith('.'));
 				}
 				count -= hiddenFiles;
-				Assert.That(body.Items, Has.Count.EqualTo(count));
+				Assert.That(body!.Items, Has.Count.EqualTo(count));
 				foreach (JsonIndexItemModel item in body.Items)
 				{
 					Assert.That(item.Name, Is.AnyOf(files).Or.AnyOf(dirs));
