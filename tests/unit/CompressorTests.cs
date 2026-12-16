@@ -12,6 +12,10 @@ public class CompressorTests
 	[TestCase(HTML_CONTENT, 1u)]
 	[TestCase(JSON_CONTENT, 2u)]
 	[TestCase(HTML_CONTENT, 2u)]
+#if NET11_0_OR_GREATER
+	[TestCase(JSON_CONTENT, 3u)]
+	[TestCase(HTML_CONTENT, 3u)]
+#endif
 	public void Compress_Decompress(string inputText, uint algorithmId)
 	{
 		ICompressor compressor = FromId(algorithmId);
@@ -30,6 +34,9 @@ public class CompressorTests
 	[TestCase(SMALL_CONTENT, 0u)]
 	[TestCase(SMALL_CONTENT, 1u)]
 	[TestCase(SMALL_CONTENT, 2u)]
+#if NET11_0_OR_GREATER
+	[TestCase(SMALL_CONTENT, 3u)]
+#endif
 	public void Compress_SmallData_DoesNotGrowResult(string inputText, uint algorithmId)
 	{
 		ICompressor compressor = FromId(algorithmId);
@@ -47,6 +54,9 @@ public class CompressorTests
 		0 => new GZipCompressor(),
 		1 => new BrotliCompressor(),
 		2 => new DeflateCompressor(),
+#if NET11_0_OR_GREATER
+		3 => new ZstandardCompressor(),
+#endif
 		_ => throw new AssertionException("Unknown algorithm id")
 	};
 

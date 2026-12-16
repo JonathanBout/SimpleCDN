@@ -27,6 +27,16 @@ namespace SimpleCDN.Helpers
 		/// </summary>
 		public static readonly CompressionAlgorithm Deflate = new("deflate", ".zz", 3, sizeGrade: 8, speedGrade: 7);
 
+#if NET11_0_OR_GREATER
+		/// <summary>
+		/// Represents the Zstandard compression algorithm. Only available on .NET 11 and later.
+		/// </summary>
+		/// <remarks>
+		/// Compresses about as well as Brotli, but considerably faster.
+		/// </remarks>
+		public static readonly CompressionAlgorithm Zstd = new("zstd", ".zst", 4, sizeGrade: 9, speedGrade: 10);
+#endif
+
 		/// <summary>
 		/// The name of the compression algorithm as used in HTTP headers.
 		/// </summary>
@@ -89,16 +99,28 @@ namespace SimpleCDN.Helpers
 			return false;
 		}
 
-		internal static CompressionAlgorithm FromId(uint id)
+		/// <summary>
+		/// Gets the compression algorithm with the given <see cref="Id"/>.
+		/// </summary>
+		/// <returns>
+		/// <see langword="false"/> if the id is unknown to this build, for example a Zstandard entry
+		/// written to a shared cache by a .NET 11 instance and read by a .NET 10 instance.
+		/// </returns>
+		internal static bool TryFromId(uint id, out CompressionAlgorithm algorithm)
 		{
-			return id switch
+			algorithm = id switch
 			{
 				0 => None,
 				1 => GZip,
 				2 => Brotli,
 				3 => Deflate,
-				_ => throw new ArgumentOutOfRangeException(nameof(id), id, "Unknown compression algorithm id")
+#if NET11_0_OR_GREATER
+				4 => Zstd,
+#endif
+				_ => None
 			};
+
+			return algorithm.Id == id;
 		}
 
 		/// <summary>
@@ -111,6 +133,9 @@ namespace SimpleCDN.Helpers
 				"gzip" => GZip,
 				"br" or "brotli" => Brotli,
 				"deflate" => Deflate,
+#if NET11_0_OR_GREATER
+				"zstd" => Zstd,
+#endif
 				_ => None
 			};
 		}
