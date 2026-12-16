@@ -32,6 +32,21 @@ namespace SimpleCDN.Tests.Unit
 		[TestCase("file.svg", MimeType.SVG)]
 		[TestCase("file.webp", MimeType.WebP)]
 		[TestCase("file.ico", MimeType.ICO)]
+		[TestCase("app.js", MimeType.JavaScript)]
+		[TestCase("module.mjs", MimeType.JavaScript)]
+		[TestCase("APP.JS", MimeType.JavaScript)]
+		[TestCase("feed.xml", MimeType.XML)]
+		[TestCase("doc.pdf", MimeType.PDF)]
+		[TestCase("lib.wasm", MimeType.WASM)]
+		[TestCase("photo.avif", MimeType.AVIF)]
+		[TestCase("video.mp4", MimeType.MP4)]
+		[TestCase("video.webm", MimeType.WebM)]
+		[TestCase("song.mp3", MimeType.MP3)]
+		[TestCase("archive.zip", MimeType.ZIP)]
+		[TestCase("data.csv", MimeType.CSV)]
+		[TestCase("config.yml", MimeType.YAML)]
+		[TestCase("site.webmanifest", MimeType.WebManifest)]
+		[TestCase("app.js.map", MimeType.SourceMap)]
 		public void MimeTypeFromFileName_Known(string filename, MimeType expected)
 		{
 			ReadOnlySpan<char> name = filename;
@@ -56,11 +71,35 @@ namespace SimpleCDN.Tests.Unit
 		[TestCase(MimeType.OTF, MediaTypeNames.Font.Otf)]
 		[TestCase(MimeType.EOT, "application/vnd.ms-fontobject")]
 		[TestCase(MimeType.ICO, MediaTypeNames.Image.Icon)]
+		[TestCase(MimeType.JavaScript, "text/javascript")]
+		[TestCase(MimeType.XML, "application/xml")]
+		[TestCase(MimeType.PDF, "application/pdf")]
+		[TestCase(MimeType.WASM, "application/wasm")]
+		[TestCase(MimeType.AVIF, "image/avif")]
+		[TestCase(MimeType.BMP, "image/bmp")]
+		[TestCase(MimeType.MP4, "video/mp4")]
+		[TestCase(MimeType.MP3, "audio/mpeg")]
+		[TestCase(MimeType.ZIP, "application/zip")]
+		[TestCase(MimeType.CSV, "text/csv")]
+		[TestCase(MimeType.YAML, "application/yaml")]
+		[TestCase(MimeType.WebManifest, "application/manifest+json")]
+		[TestCase(MimeType.SourceMap, "application/json")]
 		[TestCase(MimeType.Unknown, MediaTypeNames.Application.Octet)]
 		public void ToContentTypeString(MimeType mimeType, string expected)
 		{
 			string result = mimeType.ToContentTypeString();
 			Assert.That(result, Is.EqualTo(expected));
+		}
+
+		// the numeric values are stored in (shared) cache entries, so they must never change
+		[TestCase(MimeType.HTML, 0u)]
+		[TestCase(MimeType.ICO, 9u)]
+		[TestCase(MimeType.JSON, 15u)]
+		[TestCase(MimeType.Unknown, 16u)]
+		[TestCase(MimeType.JavaScript, 17u)]
+		public void NumericValues_AreStable(MimeType mimeType, uint expected)
+		{
+			Assert.That((uint)mimeType, Is.EqualTo(expected));
 		}
 	}
 }
