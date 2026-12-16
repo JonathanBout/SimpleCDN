@@ -88,6 +88,26 @@ namespace SimpleCDN.Tests.Unit
 		}
 
 		[Test]
+		public void Test_Size_FollowsReplaceAndRemove()
+		{
+			InMemoryCache cache = CreateCache();
+
+			cache.Set("/a", new byte[10], new DistributedCacheEntryOptions());
+			cache.Set("/b", new byte[5], new DistributedCacheEntryOptions());
+			Assert.That(cache.Size, Is.EqualTo(15));
+
+			// replacing an entry counts only the new value
+			cache.Set("/a", new byte[4], new DistributedCacheEntryOptions());
+			Assert.That(cache.Size, Is.EqualTo(9));
+
+			cache.Remove("/b");
+			Assert.That(cache.Size, Is.EqualTo(4));
+
+			cache.Remove("/does-not-exist");
+			Assert.That(cache.Size, Is.EqualTo(4));
+		}
+
+		[Test]
 		public async Task Test_ZeroMaxAge_NeverExpires()
 		{
 			// a MaxAge of zero means "no expiration", not "expire immediately"
