@@ -27,9 +27,8 @@ jobs:
       with:
         cache-dependency-path: '**/packages.lock.json'
         dotnet-version: |
+          11.0.x
           10.0.x
-          9.0.x
-          8.0.x
         cache: true
     - name: Restore dependencies
       run: dotnet restore tests/unit/SimpleCDN.Tests.Unit.csproj
@@ -50,7 +49,7 @@ jobs:
       uses: actions/setup-dotnet@v6
       with:
         cache-dependency-path: '**/packages.lock.json'
-        dotnet-version: 10.0.x
+        dotnet-version: 11.0.x
         cache: true
     - name: Restore dependencies
       run: dotnet restore tests/integration/SimpleCDN.Tests.Integration.csproj

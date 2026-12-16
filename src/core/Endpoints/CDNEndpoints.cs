@@ -138,7 +138,6 @@ namespace SimpleCDN.Endpoints
 				{
 					logger.LogError(ex, "Failed loading file or index at '{path}'", route.ForLog());
 					return Results.InternalServerError();
-
 				}
 
 				return Results.NotFound();
