@@ -157,6 +157,32 @@ namespace SimpleCDN.Tests.Unit
 		}
 
 		[Test]
+		public void Test_CacheHits_ShareTheCachedBuffer()
+		{
+			// the in-memory cache, unlike the mock, hands out its stored buffer itself
+			var options = new OptionsMock<CDNConfiguration>(new() { DataRoot = "/" });
+			var fileReader = new MockFileReader(Files);
+			var cacheOptions = new OptionsMock<CacheConfiguration>(new());
+			var inMemoryCache = new InMemoryCache(new OptionsMock<InMemoryCacheConfiguration>(new()), cacheOptions, new MockLogger<InMemoryCache>());
+			var cacheManager = new CacheManager(new CacheImplementationResolver(inMemoryCache), cacheOptions, new MockLogger<CacheManager>());
+			var loader = new CDNLoader(options, new MockIndexGenerator(), cacheManager, new MockLogger<CDNLoader>(), fileReader, fileReader, new MockCompressor());
+
+			loader.GetFile(TEXT_FILENAME); // fills the cache
+			CDNFile? first = loader.GetFile(TEXT_FILENAME);
+			CDNFile? second = loader.GetFile(TEXT_FILENAME);
+
+			Assert.That(System.Runtime.InteropServices.MemoryMarshal.TryGetArray(first!.ContentMemory, out ArraySegment<byte> firstSegment), Is.True);
+			Assert.That(System.Runtime.InteropServices.MemoryMarshal.TryGetArray(second!.ContentMemory, out ArraySegment<byte> secondSegment), Is.True);
+
+			using (Assert.EnterMultipleScope())
+			{
+				// no per-request copy: both responses point into the same cache entry
+				Assert.That(secondSegment.Array, Is.SameAs(firstSegment.Array));
+				Assert.That(Encoding.UTF8.GetString(second.ContentMemory.Span), Is.EqualTo(TEXT_CONTENT));
+			}
+		}
+
+		[Test]
 		public void Test_UnchangedIndex_IsServedFromCache()
 		{
 			(CDNLoader loader, _, MockIndexGenerator indexGenerator) = CreateCachingLoader();
