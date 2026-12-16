@@ -23,7 +23,13 @@ namespace SimpleCDN.Services.Caching.Implementations
 		public long MaxSize => _options.CurrentValue.MaxSize * 1000; // convert from kB to B
 		private readonly ILogger<InMemoryCache> _logger = logger;
 
-		public long Size => _dictionary.Values.Sum(wrapper => (long)wrapper.Size);
+		private long _size;
+
+		/// <summary>
+		/// The total size of the stored values, in bytes. Kept up to date on every change,
+		/// instead of summing all entries each time it is needed.
+		/// </summary>
+		public long Size => Interlocked.Read(ref _size);
 
 		public int Count => _dictionary.Count;
 
@@ -54,7 +60,21 @@ namespace SimpleCDN.Services.Caching.Implementations
 
 		public Task RefreshAsync(string key, CancellationToken token = default)
 			=> token.IsCancellationRequested ? Task.FromCanceled(token) : Task.CompletedTask;
-		public void Remove(string key) => _dictionary.TryRemove(key, out _);
+		public void Remove(string key) => TryRemoveEntry(key);
+
+		/// <summary>
+		/// Removes an entry and keeps <see cref="Size"/> in sync.
+		/// </summary>
+		private bool TryRemoveEntry(string key)
+		{
+			if (_dictionary.TryRemove(key, out ValueWrapper? removed))
+			{
+				Interlocked.Add(ref _size, -removed.Size);
+				return true;
+			}
+
+			return false;
+		}
 		public Task RemoveAsync(string key, CancellationToken token = default)
 		{
 			if (token.IsCancellationRequested)
@@ -66,7 +86,16 @@ namespace SimpleCDN.Services.Caching.Implementations
 
 		public void Set(string key, byte[] value, DistributedCacheEntryOptions options)
 		{
-			_dictionary[key] = new ValueWrapper(value);
+			var wrapper = new ValueWrapper(value);
+			ValueWrapper? replaced = null;
+
+			_dictionary.AddOrUpdate(key, wrapper, (_, existing) =>
+			{
+				replaced = existing;
+				return wrapper;
+			});
+
+			Interlocked.Add(ref _size, wrapper.Size - (replaced?.Size ?? 0));
 			Compact();
 			Purge();
 		}

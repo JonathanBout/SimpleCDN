@@ -47,6 +47,24 @@ namespace SimpleCDN.Helpers
 			};
 		}
 
+		/// <summary>
+		/// Whether compressing content of this type is worthwhile. Formats that are already compressed
+		/// (most images, woff fonts, audio, video, archives, PDF) barely shrink, so compressing them only costs CPU time.
+		/// </summary>
+		public static bool IsCompressible(this MimeType type)
+		{
+			return type switch
+			{
+				MimeType.PNG or MimeType.JPEG or MimeType.GIF or MimeType.WebP or MimeType.AVIF
+				or MimeType.Woff or MimeType.Woff2
+				or MimeType.MP4 or MimeType.WebM or MimeType.MP3 or MimeType.OGG or MimeType.FLAC or MimeType.WAV
+				or MimeType.ZIP or MimeType.PDF => false,
+				// text formats, SVG, ICO/BMP, uncompressed fonts, WASM, and unknown types
+				// (the compressors still skip data that doesn't get smaller)
+				_ => true
+			};
+		}
+
 		public static string ToContentTypeString(this MimeType type)
 		{
 			return type switch

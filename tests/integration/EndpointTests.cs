@@ -138,6 +138,64 @@ namespace SimpleCDN.Tests.Integration
 			Assert.Equal([expectedEncoding], response.Content.Headers.ContentEncoding);
 		}
 
+		[Theory]
+		[InlineData(null)]
+		[InlineData("br")]
+		public async Task Test_ETag_RevalidatesWith304(string? acceptEncoding)
+		{
+			HttpClient client = _webApplicationFactory.CreateClient();
+
+			var first = new HttpRequestMessage(HttpMethod.Get, "/test.txt");
+			if (acceptEncoding is not null)
+				first.Headers.TryAddWithoutValidation("Accept-Encoding", acceptEncoding);
+
+			HttpResponseMessage firstResponse = await client.SendAsync(first);
+			EntityTagHeaderValue? etag = firstResponse.Headers.ETag;
+			Assert.NotNull(etag);
+
+			var second = new HttpRequestMessage(HttpMethod.Get, "/test.txt");
+			if (acceptEncoding is not null)
+				second.Headers.TryAddWithoutValidation("Accept-Encoding", acceptEncoding);
+			second.Headers.IfNoneMatch.Add(etag);
+
+			HttpResponseMessage secondResponse = await client.SendAsync(second);
+			Assert.Equal(HttpStatusCode.NotModified, secondResponse.StatusCode);
+		}
+
+		[Fact]
+		public async Task Test_ETag_DiffersPerEncoding()
+		{
+			HttpClient client = _webApplicationFactory.CreateClient();
+
+			HttpResponseMessage identity = await client.GetAsync("/test.txt");
+
+			var compressedRequest = new HttpRequestMessage(HttpMethod.Get, "/test.txt");
+			compressedRequest.Headers.TryAddWithoutValidation("Accept-Encoding", "gzip");
+			HttpResponseMessage compressed = await client.SendAsync(compressedRequest);
+
+			Assert.NotEqual(identity.Headers.ETag, compressed.Headers.ETag);
+		}
+
+		[Theory]
+		[InlineData("gzip")]
+		[InlineData("br")]
+		public async Task Test_RepeatedCompressedRequests_ReturnTheSameBody(string encoding)
+		{
+			HttpClient client = _webApplicationFactory.CreateClient();
+
+			async Task<byte[]> Get()
+			{
+				var request = new HttpRequestMessage(HttpMethod.Get, "/data/test.json");
+				request.Headers.TryAddWithoutValidation("Accept-Encoding", encoding);
+				HttpResponseMessage response = await client.SendAsync(request);
+				Assert.Equal([encoding], response.Content.Headers.ContentEncoding);
+				return await response.Content.ReadAsByteArrayAsync();
+			}
+
+			// the second response comes from the cached compressed variant
+			Assert.Equal(await Get(), await Get());
+		}
+
 		[Fact]
 		public async Task Test_Response_VariesOnAcceptEncoding()
 		{

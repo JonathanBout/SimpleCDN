@@ -7,7 +7,10 @@
 	{
 		internal void Clear()
 		{
-			_dictionary.Clear();
+			foreach (string key in _dictionary.Keys)
+			{
+				TryRemoveEntry(key);
+			}
 		}
 
 		public object GetDebugInfo()

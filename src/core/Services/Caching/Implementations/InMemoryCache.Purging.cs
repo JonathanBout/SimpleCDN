@@ -62,7 +62,13 @@ namespace SimpleCDN.Services.Caching.Implementations
 		private void ActualPurge(TimeSpan maxAge)
 		{
 			var now = Stopwatch.GetTimestamp();
-			_dictionary.RemoveWhere(kvp => Stopwatch.GetElapsedTime(kvp.Value.AccessedAt, now) > maxAge);
+			foreach ((string key, ValueWrapper wrapper) in _dictionary)
+			{
+				if (Stopwatch.GetElapsedTime(wrapper.AccessedAt, now) > maxAge)
+				{
+					TryRemoveEntry(key);
+				}
+			}
 		}
 
 		private void DisposePurging()

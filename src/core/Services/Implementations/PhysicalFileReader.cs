@@ -63,12 +63,12 @@ namespace SimpleCDN.Services.Implementations
 
 		public bool IsDotFile(string path)
 		{
-			if (!FileExists(path) && !DirectoryExists(path))
-				return false;
-
 			ReadOnlySpan<char> pathSpan = path.AsSpan();
 
-			pathSpan = pathSpan[_options.CurrentValue.DataRoot.Length..];
+			// only the part below the data root counts: the data root itself may contain dot directories
+			string dataRoot = _options.CurrentValue.DataRoot;
+			if (pathSpan.StartsWith(dataRoot))
+				pathSpan = pathSpan[dataRoot.Length..];
 
 			foreach (Range section in pathSpan.SplitToPathSegments())
 			{
