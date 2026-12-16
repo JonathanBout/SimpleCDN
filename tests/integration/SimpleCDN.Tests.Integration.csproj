@@ -5,6 +5,8 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 		<IsPackable>false</IsPackable>
+		<!-- see src/standalone/SimpleCDN.Standalone.csproj -->
+		<StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
 		<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
 	</PropertyGroup>
 

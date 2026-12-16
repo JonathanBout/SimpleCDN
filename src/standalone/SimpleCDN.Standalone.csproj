@@ -18,6 +18,9 @@
 		<RepositoryUrl>https://github.com/JonathanBout/SimpleCDN.git</RepositoryUrl>
 		<RepositoryType>git</RepositoryType>
 		<RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+		<!-- SimpleCDN serves no static web assets of its own. With the .NET 11 SDK, leaving this on breaks Debug builds
+		     ("scoped css bundles do not have matching endpoints" for the Blazor hot reload module). -->
+		<StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
 	</PropertyGroup>
 
 	<PropertyGroup Condition="'$(Configuration)'=='Release'">
