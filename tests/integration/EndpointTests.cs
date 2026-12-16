@@ -123,6 +123,59 @@ namespace SimpleCDN.Tests.Integration
 		}
 
 		[Theory]
+		[InlineData("br;q=1.0, gzip;q=0.8", "br")]
+		[InlineData("gzip;q=1.0, br;q=0.5", "gzip")]
+		[InlineData("br;q=0, gzip", "gzip")]
+		public async Task Test_AcceptEncoding_QualityValues(string acceptEncoding, string expectedEncoding)
+		{
+			HttpClient client = _webApplicationFactory.CreateClient();
+			var request = new HttpRequestMessage(HttpMethod.Get, "/test.txt");
+			request.Headers.TryAddWithoutValidation("Accept-Encoding", acceptEncoding);
+
+			HttpResponseMessage response = await client.SendAsync(request);
+
+			Assert.True(response.IsSuccessStatusCode, response.StatusCode.ToString());
+			Assert.Equal([expectedEncoding], response.Content.Headers.ContentEncoding);
+		}
+
+		[Fact]
+		public async Task Test_Response_VariesOnAcceptEncoding()
+		{
+			HttpClient client = _webApplicationFactory.CreateClient();
+
+			HttpResponseMessage response = await client.GetAsync("/test.txt");
+
+			Assert.Contains("Accept-Encoding", response.Headers.Vary);
+		}
+
+		[Fact]
+		public async Task Test_Head_ReturnsHeadersWithoutBody()
+		{
+			HttpClient client = _webApplicationFactory.CreateClient();
+
+			HttpResponseMessage response = await client.SendAsync(new HttpRequestMessage(HttpMethod.Head, "/test.txt"));
+
+			Assert.True(response.IsSuccessStatusCode, response.StatusCode.ToString());
+			Assert.Equal("text/plain", response.Content.Headers.ContentType?.MediaType);
+			Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+		}
+
+		[Theory]
+		[InlineData("text/*", false)]
+		[InlineData("image/*", true)]
+		[InlineData("text/plain;q=0, */*", true)]
+		public async Task Test_AcceptHeader_MediaRanges(string accept, bool shouldFail)
+		{
+			HttpClient client = _webApplicationFactory.CreateClient();
+			var request = new HttpRequestMessage(HttpMethod.Get, "/test.txt");
+			request.Headers.TryAddWithoutValidation("Accept", accept);
+
+			HttpResponseMessage response = await client.SendAsync(request);
+
+			Assert.Equal(shouldFail ? HttpStatusCode.NotAcceptable : HttpStatusCode.OK, response.StatusCode);
+		}
+
+		[Theory]
 		[InlineData("/test.txt", TEXT_FILE_CONTENT)]
 		[InlineData("/data/test.json", JSON_FILE_CONTENT)]
 		public async Task Test_AcceptsNoCompression(string endpoint, string expectedContent)

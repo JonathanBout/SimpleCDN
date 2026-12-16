@@ -28,21 +28,6 @@ namespace SimpleCDN.Helpers
 			}
 		}
 
-		/// <summary>
-		/// Compares the media type of the <see cref="MediaTypeHeaderValue"/> to the provided media type string.
-		/// </summary>
-		public static bool ContainsMediaType(this IList<MediaTypeHeaderValue> list, string mediaType)
-		{
-			foreach (MediaTypeHeaderValue item in list)
-			{
-				if (MTHVComparer.Instance.Equals(item, new MediaTypeHeaderValue(mediaType)))
-				{
-					return true;
-				}
-			}
-			return false;
-		}
-
 		public static IEnumerator<T> JoinEnumerator<T>(this IEnumerator<T> source, IEnumerator<T> other)
 		{
 			if (source is MultipleEnumerator<T> multipleEnum)
