@@ -1,4 +1,5 @@
 ﻿using SimpleCDN.Configuration;
+using SimpleCDN.Helpers;
 using SimpleCDN.Services;
 using SimpleCDN.Services.Caching.Implementations;
 using SimpleCDN.Services.Implementations;
@@ -16,6 +17,7 @@ namespace SimpleCDN.Tests.Unit
 		const string JSON_FILENAME = "file.json";
 		const string TEXT_FILENAME = "data/file.txt";
 		const string SVG_FILENAME = "data/image.svg";
+		const string PNG_FILENAME = "data/image.png";
 		const string DEEPLY_NESED_FILENAME = "data/nested/deeply/nested/file.txt";
 		const string INACCESSIBLE_FILENAME = "../inaccesible.txt";
 		const string DOTFILE_FILENAME = ".gitignore";
@@ -31,6 +33,7 @@ namespace SimpleCDN.Tests.Unit
 			["/" + JSON_FILENAME] = new(DateTime.Now, Encoding.UTF8.GetBytes(JSON_CONTENT)),
 			["/" + TEXT_FILENAME] = new(DateTime.Now, Encoding.UTF8.GetBytes(TEXT_CONTENT)),
 			["/" + SVG_FILENAME] = new(DateTime.Now, Encoding.UTF8.GetBytes(SVG_CONTENT)),
+			["/" + PNG_FILENAME] = new(DateTime.Now, new byte[200]),
 			["/" + DEEPLY_NESED_FILENAME] = new(DateTime.Now, Encoding.UTF8.GetBytes(TEXT_CONTENT)),
 			["/" + INACCESSIBLE_FILENAME] = new(DateTime.Now, Encoding.UTF8.GetBytes(":(")),
 			["/" + DOTFILE_FILENAME] = new(DateTime.Now, Encoding.UTF8.GetBytes("[Bb]in/")),
@@ -54,7 +57,8 @@ namespace SimpleCDN.Tests.Unit
 				new MockCacheManager(),
 				new MockLogger<CDNLoader>(),
 				fileReader,
-				fileReader);
+				fileReader,
+				new MockCompressor());
 		}
 
 		private static (CDNLoader loader, MockFileReader fileReader, MockIndexGenerator indexGenerator) CreateCachingLoader(Action<CDNConfiguration>? configure = null)
@@ -66,8 +70,72 @@ namespace SimpleCDN.Tests.Unit
 			var indexGenerator = new MockIndexGenerator();
 			var cacheManager = new CacheManager(new DistributedCacheMock(), new OptionsMock<CacheConfiguration>(new()), new MockLogger<CacheManager>());
 
-			var loader = new CDNLoader(options, indexGenerator, cacheManager, new MockLogger<CDNLoader>(), fileReader, fileReader);
+			var loader = new CDNLoader(options, indexGenerator, cacheManager, new MockLogger<CDNLoader>(), fileReader, fileReader, new MockCompressor());
 			return (loader, fileReader, indexGenerator);
+		}
+
+		private static (CDNLoader loader, CountingCompressionManager compressor, MockFileReader fileReader) CreateCompressingLoader()
+		{
+			var options = new OptionsMock<CDNConfiguration>(new() { DataRoot = "/" });
+			var fileReader = new MockFileReader(Files);
+			var cacheManager = new CacheManager(new DistributedCacheMock(), new OptionsMock<CacheConfiguration>(new()), new MockLogger<CacheManager>());
+			var compressor = new CountingCompressionManager();
+
+			var loader = new CDNLoader(options, new MockIndexGenerator(), cacheManager, new MockLogger<CDNLoader>(), fileReader, fileReader, compressor);
+			return (loader, compressor, fileReader);
+		}
+
+		[Test]
+		public void Test_CompressedVariant_IsCompressedOnce()
+		{
+			(CDNLoader loader, CountingCompressionManager compressor, MockFileReader fileReader) = CreateCompressingLoader();
+
+			CDNFile? first = loader.GetFile(TEXT_FILENAME, CompressionAlgorithm.GZip);
+			CDNFile? second = loader.GetFile(TEXT_FILENAME, CompressionAlgorithm.GZip);
+
+			using (Assert.EnterMultipleScope())
+			{
+				Assert.That(first?.Compression, Is.EqualTo(CompressionAlgorithm.GZip));
+				Assert.That(second?.Compression, Is.EqualTo(CompressionAlgorithm.GZip));
+				Assert.That(second!.Content, Has.Length.EqualTo(TEXT_CONTENT.Length / 2));
+				Assert.That(compressor.CompressCalls, Is.EqualTo(1));
+				Assert.That(fileReader.LoadIntoArrayCalls, Is.EqualTo(1));
+			}
+		}
+
+		[Test]
+		public void Test_EachEncoding_IsCachedSeparately()
+		{
+			(CDNLoader loader, CountingCompressionManager compressor, MockFileReader fileReader) = CreateCompressingLoader();
+
+			CDNFile? gzip = loader.GetFile(TEXT_FILENAME, CompressionAlgorithm.GZip);
+			CDNFile? brotli = loader.GetFile(TEXT_FILENAME, CompressionAlgorithm.Brotli);
+			CDNFile? identity = loader.GetFile(TEXT_FILENAME);
+
+			using (Assert.EnterMultipleScope())
+			{
+				Assert.That(gzip?.Compression, Is.EqualTo(CompressionAlgorithm.GZip));
+				Assert.That(brotli?.Compression, Is.EqualTo(CompressionAlgorithm.Brotli));
+				Assert.That(identity?.Compression, Is.EqualTo(CompressionAlgorithm.None));
+				Assert.That(Encoding.UTF8.GetString(identity!.Content), Is.EqualTo(TEXT_CONTENT));
+				Assert.That(compressor.CompressCalls, Is.EqualTo(2));
+				// the uncompressed content is cached too, so the file is read only once
+				Assert.That(fileReader.LoadIntoArrayCalls, Is.EqualTo(1));
+			}
+		}
+
+		[Test]
+		public void Test_IncompressibleType_IsNotCompressed()
+		{
+			(CDNLoader loader, CountingCompressionManager compressor, _) = CreateCompressingLoader();
+
+			CDNFile? file = loader.GetFile(PNG_FILENAME, CompressionAlgorithm.Brotli);
+
+			using (Assert.EnterMultipleScope())
+			{
+				Assert.That(file?.Compression, Is.EqualTo(CompressionAlgorithm.None));
+				Assert.That(compressor.CompressCalls, Is.Zero);
+			}
 		}
 
 		[Test]

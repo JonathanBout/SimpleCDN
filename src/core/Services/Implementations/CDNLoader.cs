@@ -3,7 +3,8 @@ using SimpleCDN.Cache;
 using SimpleCDN.Configuration;
 using SimpleCDN.Helpers;
 using SimpleCDN.Services.Caching;
-using System.Net.Mime;
+using SimpleCDN.Services.Compression;
+using System.Diagnostics.CodeAnalysis;
 
 namespace SimpleCDN.Services.Implementations
 {
@@ -13,16 +14,29 @@ namespace SimpleCDN.Services.Implementations
 		ICacheManager cache,
 		ILogger<CDNLoader> logger,
 		IPhysicalFileReader fs,
-		ISystemFileReader systemFiles) : ICDNLoader
+		ISystemFileReader systemFiles,
+		ICompressionManager compressionManager) : ICDNLoader
 	{
+		/// <summary>
+		/// Separates a path from the encoding in the cache key of a compressed variant.
+		/// A NUL character can't occur in a request path, so variant keys never collide with file keys.
+		/// </summary>
+		private const char VariantKeySeparator = '\0';
+
 		private readonly IIndexGenerator _indexGenerator = generator;
 		private readonly IPhysicalFileReader _fs = fs;
 		private readonly ISystemFileReader _systemFiles = systemFiles;
 		private readonly ICacheManager _cache = cache;
 		private readonly ILogger<CDNLoader> _logger = logger;
+		private readonly ICompressionManager _compressionManager = compressionManager;
 
 		private readonly IOptionsMonitor<CDNConfiguration> _options = options;
 
+		/// <inheritdoc/>
+		/// <remarks>
+		/// The file is returned compressed with the most preferred of <paramref name="acceptedCompression"/> when that
+		/// is worthwhile for its type and size. Compressed variants are cached, so each one is only produced once.
+		/// </remarks>
 		public CDNFile? GetFile(string path, params IEnumerable<CompressionAlgorithm> acceptedCompression)
 		{
 			// normalize the path to remove any leading or trailing slashes
@@ -39,8 +53,10 @@ namespace SimpleCDN.Services.Implementations
 				&& (pathSpan.Length == GlobalConstants.SystemFilesRelativePath.Length
 					|| pathSpan[GlobalConstants.SystemFilesRelativePath.Length] == '/'))
 			{
-				return GetSystemFile(pathSpan[GlobalConstants.SystemFilesRelativePath.Length..], acceptedCompression);
+				return _systemFiles.GetSystemFile(pathSpan[GlobalConstants.SystemFilesRelativePath.Length..], acceptedCompression);
 			}
+
+			CompressionAlgorithm encoding = CompressionAlgorithm.MostPreferred(PerformancePreference.None, acceptedCompression);
 
 			var filesystemPath = Path.Join(_options.CurrentValue.DataRoot.AsSpan(), pathSpan);
 
@@ -67,12 +83,12 @@ namespace SimpleCDN.Services.Implementations
 				{
 					filesystemPath = Path.GetDirectoryName(filesystemPath);
 					if (filesystemPath is null) return null;
-					return GetJsonIndexFile(filesystemPath, pathSpan);
+					return GetJsonIndexFile(filesystemPath, pathSpan, encoding);
 				}
-				return GetIndexFile(filesystemPath, pathSpan);
+				return GetIndexFile(filesystemPath, pathSpan, encoding);
 			}
 
-			return GetRegularFile(filesystemPath, pathSpan);
+			return GetRegularFile(filesystemPath, pathSpan, encoding);
 		}
 
 		/// <summary>
@@ -97,40 +113,19 @@ namespace SimpleCDN.Services.Implementations
 				|| full[root.Length] == Path.AltDirectorySeparatorChar;
 		}
 
-		private CDNFile? GetJsonIndexFile(string absolutePath, ReadOnlySpan<char> requestPath)
+		private CDNFile? GetJsonIndexFile(string absolutePath, ReadOnlySpan<char> requestPath, CompressionAlgorithm encoding)
 		{
 			var requestPathString = requestPath.ToString();
 			DateTimeOffset lastModified = _fs.GetLastModified(absolutePath);
 
-			if (_cache.TryGetValue(requestPathString, out CachedFile? cachedFile) && cachedFile.LastModified >= lastModified)
-				return new CDNFile(cachedFile.Content, MediaTypeNames.Application.Json, cachedFile.LastModified, cachedFile.Compression);
-
-			var index = _indexGenerator.GenerateIndexJson(absolutePath, requestPathString);
-
-			if (index is null)
-			{
-				return null;
-			}
-
-			_cache.CacheFile(requestPathString, index, index.Length, lastModified, MimeType.JSON, CompressionAlgorithm.None);
-
-			return new CDNFile(index, MimeType.JSON.ToContentTypeString(), lastModified, CompressionAlgorithm.None);
-		}
-
-		/// <summary>
-		/// Gets a system file from the CDN. System files are files that are part of the CDN itself, such as icons or stylesheets.
-		/// </summary>
-		/// <param name="requestPath">The path of the file to load, relative to the CDN root.</param>
-		/// <param name="acceptedAlgorithms">Compression algorithms the client accepts.</param>
-		private CDNFile? GetSystemFile(ReadOnlySpan<char> requestPath, params IEnumerable<CompressionAlgorithm> acceptedAlgorithms)
-		{
-			return _systemFiles.GetSystemFile(requestPath, acceptedAlgorithms);
+			return Serve(requestPathString, lastModified, MimeType.JSON, encoding,
+				() => _indexGenerator.GenerateIndexJson(absolutePath, requestPathString));
 		}
 
 		/// <summary>
 		/// Gets an index file from the CDN. Index files are generated for directories that don't contain an index.html file.
 		/// </summary>
-		private CDNFile? GetIndexFile(string absolutePath, ReadOnlySpan<char> requestPath)
+		private CDNFile? GetIndexFile(string absolutePath, ReadOnlySpan<char> requestPath, CompressionAlgorithm encoding)
 		{
 			if (!_fs.DirectoryExists(absolutePath))
 				return null;
@@ -144,66 +139,104 @@ namespace SimpleCDN.Services.Implementations
 			var absoluteIndexHtml = Path.Join(absolutePath, "index.html");
 
 			if (_fs.FileExists(absoluteIndexHtml))
-				return GetRegularFile(absoluteIndexHtml, Path.Join(requestPath, "index.html"));
+				return GetRegularFile(absoluteIndexHtml, Path.Join(requestPath, "index.html"), encoding);
 
 			var requestPathString = requestPath.ToString();
 			DateTimeOffset lastModified = _fs.GetLastModified(absolutePath);
 
-			// the cached entry carries the modification time it was created from, so an equal time means it is still fresh
-			if (_cache.TryGetValue(requestPathString, out CachedFile? cachedFile) && cachedFile.LastModified >= lastModified)
-				return new CDNFile(cachedFile.Content, cachedFile.MimeType.ToContentTypeString(), cachedFile.LastModified, cachedFile.Compression);
-
-			var index = _indexGenerator.GenerateIndex(absolutePath, requestPathString);
-
-			if (index is null)
-				return null;
-
-			_cache.CacheFile(requestPathString, index, index.Length, lastModified, MimeType.HTML, CompressionAlgorithm.None);
-
-			return new CDNFile(index, MimeType.HTML.ToContentTypeString(), lastModified, CompressionAlgorithm.None);
+			return Serve(requestPathString, lastModified, MimeType.HTML, encoding,
+				() => _indexGenerator.GenerateIndex(absolutePath, requestPathString));
 		}
 
 		/// <summary>
 		/// Gets a regular content file from the CDN.
 		/// </summary>
-		private CDNFile? GetRegularFile(string absolutePath, ReadOnlySpan<char> requestPath)
+		private CDNFile? GetRegularFile(string absolutePath, ReadOnlySpan<char> requestPath, CompressionAlgorithm encoding)
 		{
-			if (!_fs.FileExists(absolutePath))
-				return null;
-
+			// callers have already checked that the file exists
 			var requestPathString = requestPath.ToString();
 
 			long size = _fs.GetSize(absolutePath);
 			DateTimeOffset lastModified = _fs.GetLastModified(absolutePath);
-
-			bool canLoadIntoArray = _cache.CanCache(size);
-
-			// the cached entry carries the modification time it was created from, so an equal time means it is still fresh
-			if (canLoadIntoArray
-				&& _cache.TryGetValue(requestPathString, out CachedFile? cachedFile)
-				&& cachedFile.LastModified >= lastModified)
-			{
-				return new CDNFile(cachedFile.Content, cachedFile.MimeType.ToContentTypeString(), cachedFile.LastModified, cachedFile.Compression);
-			}
-
 			MimeType mediaType = MimeTypeHelpers.MimeTypeFromFileName(requestPathString);
 
-			if (!canLoadIntoArray)
+			if (!_cache.CanCache(size))
 			{
 				if (_logger.IsEnabled(LogLevel.Debug))
 					_logger.LogDebug("File '{path}' is too big to load into memory, streaming instead", requestPath.ForLog());
 				return new BigCDNFile(absolutePath, mediaType.ToContentTypeString(), lastModified, CompressionAlgorithm.None);
 			}
 
-			if (_fs.LoadIntoArray(absolutePath) is not byte[] content)
+			// LoadIntoArray returns null when the file disappeared or could not be read;
+			// Serve then returns null instead of serving (or caching) an empty response
+			return Serve(requestPathString, lastModified, mediaType, encoding, () => _fs.LoadIntoArray(absolutePath));
+		}
+
+		/// <summary>
+		/// Serves the content for <paramref name="cacheKey"/> in the requested <paramref name="encoding"/> when that is
+		/// worthwhile, using cached copies that are at least as new as <paramref name="lastModified"/>.
+		/// </summary>
+		/// <param name="cacheKey">The cache key of the uncompressed content.</param>
+		/// <param name="lastModified">The modification time of the source. Cached copies created from an older source are ignored.</param>
+		/// <param name="mimeType">The type of the content.</param>
+		/// <param name="encoding">The encoding the client prefers, or <see cref="CompressionAlgorithm.None"/>.</param>
+		/// <param name="produce">Produces the uncompressed content when it isn't cached. May return <see langword="null"/> if it doesn't exist.</param>
+		private CDNFile? Serve(string cacheKey, DateTimeOffset lastModified, MimeType mimeType, CompressionAlgorithm encoding, Func<byte[]?> produce)
+		{
+			bool compress = encoding != CompressionAlgorithm.None && MimeTypeHelpers.IsCompressible(mimeType);
+			string variantKey = cacheKey + VariantKeySeparator + encoding.HttpName;
+
+			// 1. the compressed variant, if we made it before
+			if (compress && TryGetFresh(variantKey, lastModified, out CachedFile? variant) && variant.Compression == encoding)
 			{
-				// the file disappeared or could not be read; don't serve (or cache) an empty response
+				return new CDNFile(variant.Content, mimeType.ToContentTypeString(), variant.LastModified, variant.Compression);
+			}
+
+			// 2. the uncompressed content, from the cache or from its source
+			byte[] content;
+			if (TryGetFresh(cacheKey, lastModified, out CachedFile? cached) && cached.Compression == CompressionAlgorithm.None)
+			{
+				content = cached.Content;
+			} else if (produce() is byte[] produced)
+			{
+				content = produced;
+				_cache.CacheFile(cacheKey, content, content.Length, lastModified, mimeType, CompressionAlgorithm.None);
+			} else
+			{
 				return null;
 			}
 
-			_cache.CacheFile(requestPathString, content, content.Length, lastModified, mediaType, CompressionAlgorithm.None);
+			// 3. compress it once, and keep the result for the next request
+			if (compress && TryCompress(encoding, content, out byte[]? compressed))
+			{
+				_cache.CacheFile(variantKey, compressed, content.Length, lastModified, mimeType, encoding);
+				return new CDNFile(compressed, mimeType.ToContentTypeString(), lastModified, encoding);
+			}
 
-			return new CDNFile(content, mediaType.ToContentTypeString(), lastModified, CompressionAlgorithm.None);
+			return new CDNFile(content, mimeType.ToContentTypeString(), lastModified, CompressionAlgorithm.None);
+		}
+
+		private bool TryGetFresh(string key, DateTimeOffset lastModified, [NotNullWhen(true)] out CachedFile? file)
+		{
+			// a cached copy carries the modification time of the source it was created from,
+			// so an equal (or newer) time means it is still fresh
+			return _cache.TryGetValue(key, out file) && file.LastModified >= lastModified;
+		}
+
+		private bool TryCompress(CompressionAlgorithm encoding, byte[] content, [NotNullWhen(true)] out byte[]? compressed)
+		{
+			// the compression manager compresses in-place, and the content may be shared (for example with the cache),
+			// so compress a copy
+			var copy = (byte[])content.Clone();
+
+			if (_compressionManager.Compress(encoding, copy, out int newLength))
+			{
+				compressed = copy[..newLength];
+				return true;
+			}
+
+			compressed = null;
+			return false;
 		}
 	}
 }

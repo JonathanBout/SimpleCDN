@@ -47,16 +47,14 @@ namespace SimpleCDN.Services.Caching.Implementations
 				// remove the oldest items until the size is within the limit
 				while (!_compactingCTS.IsCancellationRequested && Size > MaxSize)
 				{
-					try
+					if (!byOldestEnumerator.MoveNext())
 					{
-						byOldestEnumerator.MoveNext();
-						_dictionary.TryRemove(byOldestEnumerator.Current.Key, out _);
-					} catch (ArgumentOutOfRangeException)
-					{
-						// code should never reach this point, but just in case as a safety net
+						// should not happen, but don't spin forever if it does
 						_logger.LogWarning("Cache size exceeded the limit, but no more items could be removed to bring it back within the limit.");
 						break;
 					}
+
+					TryRemoveEntry(byOldestEnumerator.Current.Key);
 				}
 			}
 		}

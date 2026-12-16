@@ -63,7 +63,11 @@ namespace SimpleCDN.Endpoints
 					RequestHeaders requestHeaders = ctx.Request.GetTypedHeaders();
 					IList<StringWithQualityHeaderValue> acceptEncoding = requestHeaders.AcceptEncoding;
 
-					if (loader.GetFile(route) is CDNFile file)
+					CompressionAlgorithm preferredEncoding = ContentNegotiation.SelectEncoding(acceptEncoding);
+
+					// the loader returns the file in the preferred encoding when that is worthwhile,
+					// and caches the compressed variant so it isn't compressed again on the next request
+					if (loader.GetFile(route, preferredEncoding) is CDNFile file)
 					{
 						if (file is RedirectCDNFile redirect)
 						{
@@ -95,29 +99,16 @@ namespace SimpleCDN.Endpoints
 							algorithm = CompressionAlgorithm.None;
 						}
 
-						CompressionAlgorithm preferredAlgorithm = ContentNegotiation.SelectEncoding(acceptEncoding);
-
-						if (algorithm == CompressionAlgorithm.None
-							&& preferredAlgorithm != CompressionAlgorithm.None
-							&& compressionManager.Compress(preferredAlgorithm, bytes, out int newLength))
-						{
-							// client prefers a different compression algorithm
-							if (newLength < bytes.Length)
-							{
-								// compression succeeded in-place, but we still need to trim the array
-								bytes = bytes[..newLength];
-							}
-
-							algorithm = preferredAlgorithm;
-						}
-
 						// set the content encoding header
 						if (algorithm != CompressionAlgorithm.None)
 						{
 							ctx.Response.Headers.ContentEncoding = algorithm.HttpName;
 						}
 
-						return Results.File(bytes, file.MediaType, enableRangeProcessing: true, lastModified: file.LastModified);
+						return Results.File(bytes, file.MediaType,
+							enableRangeProcessing: true,
+							lastModified: file.LastModified,
+							entityTag: CreateEntityTag(file.LastModified, bytes.Length, algorithm));
 					}
 				} catch (Exception ex)
 				{
@@ -129,6 +120,19 @@ namespace SimpleCDN.Endpoints
 			});
 
 			return builder;
+		}
+
+		/// <summary>
+		/// Creates an entity tag for a response body, so clients can revalidate with <c>If-None-Match</c> and get a 304.
+		/// Each encoding of the same file is a different representation, so it gets a different tag.
+		/// </summary>
+		internal static EntityTagHeaderValue CreateEntityTag(DateTimeOffset lastModified, int length, CompressionAlgorithm encoding)
+		{
+			string tag = encoding == CompressionAlgorithm.None
+				? $"\"{lastModified.UtcTicks:x}-{length:x}\""
+				: $"\"{lastModified.UtcTicks:x}-{length:x}-{encoding.HttpName}\"";
+
+			return new EntityTagHeaderValue(tag);
 		}
 
 		/// <summary>
