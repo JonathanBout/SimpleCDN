@@ -83,7 +83,20 @@ namespace SimpleCDN.Services.Caching.Implementations
 				// Because cached file is automatically invalidated when the file is updated, we can do this safely
 				SlidingExpiration = _options.CurrentValue.MaxAge > TimeSpan.Zero ? _options.CurrentValue.MaxAge : null,
 			};
-			Cache.SetAsync(path, file.GetBytes(), itemConfig);
+			// don't make the request wait for a (possibly remote) cache write,
+			// but do make sure a failure ends up in the logs instead of vanishing as an unobserved task exception
+			_ = SetAsync(path, file.GetBytes(), itemConfig);
+		}
+
+		private async Task SetAsync(string path, byte[] bytes, DistributedCacheEntryOptions itemConfig)
+		{
+			try
+			{
+				await Cache.SetAsync(path, bytes, itemConfig);
+			} catch (Exception ex)
+			{
+				_logger.LogError(ex, "Error while trying to add {Key} to the cache", path.ForLog());
+			}
 		}
 
 		public void CacheFile(string path, byte[] content, int realSize, DateTimeOffset lastModified, MimeType mimeType, CompressionAlgorithm compression)
@@ -94,7 +107,7 @@ namespace SimpleCDN.Services.Caching.Implementations
 				LastModified = lastModified,
 				MimeType = mimeType,
 				Compression = compression,
-				Size = content.Length
+				Size = realSize
 			};
 
 			CacheFile(path, file);

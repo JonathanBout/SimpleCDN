@@ -9,7 +9,7 @@ namespace SimpleCDN.Services.Implementations
 		private readonly ILogger<PhysicalFileReader> _logger = logger;
 		private readonly IOptionsMonitor<CDNConfiguration> _options = options;
 
-		public byte[] LoadIntoArray(string path)
+		public byte[]? LoadIntoArray(string path)
 		{
 			try
 			{
@@ -21,7 +21,7 @@ namespace SimpleCDN.Services.Implementations
 			{
 				_logger.LogError(ex, "Failed to load file '{path}' into memory", path.ForLog());
 
-				return [];
+				return null;
 			}
 		}
 
