@@ -1,5 +1,6 @@
 ﻿using SimpleCDN.Configuration;
 using SimpleCDN.Services;
+using SimpleCDN.Services.Caching.Implementations;
 using SimpleCDN.Services.Implementations;
 using SimpleCDN.Tests.Mocks;
 using System.Text;
@@ -54,6 +55,64 @@ namespace SimpleCDN.Tests.Unit
 				new MockLogger<CDNLoader>(),
 				fileReader,
 				fileReader);
+		}
+
+		private static (CDNLoader loader, MockFileReader fileReader, MockIndexGenerator indexGenerator) CreateCachingLoader(Action<CDNConfiguration>? configure = null)
+		{
+			var options = new OptionsMock<CDNConfiguration>(new() { DataRoot = "/" });
+			configure?.Invoke(options.CurrentValue);
+
+			var fileReader = new MockFileReader(Files);
+			var indexGenerator = new MockIndexGenerator();
+			var cacheManager = new CacheManager(new DistributedCacheMock(), new OptionsMock<CacheConfiguration>(new()), new MockLogger<CacheManager>());
+
+			var loader = new CDNLoader(options, indexGenerator, cacheManager, new MockLogger<CDNLoader>(), fileReader, fileReader);
+			return (loader, fileReader, indexGenerator);
+		}
+
+		[Test]
+		public void Test_UnchangedFile_IsServedFromCache()
+		{
+			(CDNLoader loader, MockFileReader fileReader, _) = CreateCachingLoader();
+
+			CDNFile? first = loader.GetFile(TEXT_FILENAME);
+			CDNFile? second = loader.GetFile(TEXT_FILENAME);
+
+			using (Assert.EnterMultipleScope())
+			{
+				Assert.That(second, Is.Not.Null);
+				Assert.That(Encoding.UTF8.GetString(second!.Content), Is.EqualTo(TEXT_CONTENT));
+				Assert.That(first?.LastModified, Is.EqualTo(second.LastModified));
+				// the second request must not touch the disk again
+				Assert.That(fileReader.LoadIntoArrayCalls, Is.EqualTo(1));
+			}
+		}
+
+		[Test]
+		public void Test_UnchangedIndex_IsServedFromCache()
+		{
+			(CDNLoader loader, _, MockIndexGenerator indexGenerator) = CreateCachingLoader();
+
+			loader.GetFile("data/");
+			loader.GetFile("data/");
+
+			Assert.That(indexGenerator.GenerateIndexCalls, Is.EqualTo(1));
+		}
+
+		[Test]
+		public void Test_UnchangedJsonIndex_IsServedFromCache()
+		{
+			(CDNLoader loader, _, MockIndexGenerator indexGenerator) = CreateCachingLoader(config => config.GenerateIndexJson = true);
+
+			CDNFile? first = loader.GetFile("data/index.json");
+			CDNFile? second = loader.GetFile("data/index.json");
+
+			using (Assert.EnterMultipleScope())
+			{
+				Assert.That(first, Is.Not.Null);
+				Assert.That(second?.Content, Is.EqualTo(first!.Content));
+				Assert.That(indexGenerator.GenerateIndexJsonCalls, Is.EqualTo(1));
+			}
 		}
 
 		[TestCase("../inaccesible.txt")]

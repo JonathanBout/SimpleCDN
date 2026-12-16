@@ -52,6 +52,25 @@ namespace SimpleCDN.Tests.Unit
 			}
 		}
 
+		[Test]
+		public void Test_CompressedFile_KeepsUncompressedSize()
+		{
+			(CacheManager cache, _) = CreateCache();
+
+			cache.CacheFile(TEST_PATH, [1, 2, 3], realSize: 100, DateTimeOffset.Now, MimeType.Plain, CompressionAlgorithm.GZip);
+
+			Assert.That(cache.TryGetValue(TEST_PATH, out CachedFile? file), Is.True);
+			Assert.That(file!.Size, Is.EqualTo(100));
+		}
+
+		[Test]
+		public void Test_MissingKey_IsMiss()
+		{
+			(CacheManager cache, _) = CreateCache();
+
+			Assert.That(cache.TryGetValue("/does-not-exist", out _), Is.False);
+		}
+
 		[TestCase(TEST_DATA_1)]
 		[TestCase(TEST_DATA_2)]
 		[TestCase(TEST_DATA_3)]
