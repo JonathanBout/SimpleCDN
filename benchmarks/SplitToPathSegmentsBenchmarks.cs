@@ -6,9 +6,7 @@ namespace SimpleCDN.Benchmarks
 {
 	[MemoryDiagnoser(false)]
 	[SimpleJob(RuntimeMoniker.Net10_0, baseline: true)]
-	[SimpleJob(RuntimeMoniker.Net90)]
-	[SimpleJob(RuntimeMoniker.Net80)]
-	public class SplitToPathSegmentsBenchmarks
+    public class SplitToPathSegmentsBenchmarks
 	{
 		public string[] Paths { get; } = [
 				"/a/very/long/path/../path/with/./segments/and/..",
