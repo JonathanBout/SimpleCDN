@@ -1,7 +1,7 @@
 ﻿using Microsoft.Extensions.Options;
 using SimpleCDN.Configuration;
 using SimpleCDN.Helpers;
-using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Security;
 using System.Text;
 using System.Text.Json;
@@ -47,6 +47,9 @@ namespace SimpleCDN.Services.Implementations
 				rootRelativePath = "";
 			}
 
+			// directory names end up in the page, so they must be encoded like any other untrusted input
+			var encodedPath = HttpUtility.HtmlEncode(rootRelativePath);
+
 			var index = new StringBuilder();
 			index.Append(
 				$$"""
@@ -59,11 +62,11 @@ namespace SimpleCDN.Services.Implementations
 					<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, minimum-scale=1.0">
 					<meta name="description" content="Index of /{{HttpUtility.HtmlAttributeEncode(_options.CurrentValue.PageTitle)}}">
 					<link rel="stylesheet" href="{{_context.GetSystemFilePath("styles.css")}}">
-					<title>{{HttpUtility.HtmlEncode(_options.CurrentValue.PageTitle)}} &middot; Index of /{{rootRelativePath}}</title>
+					<title>{{HttpUtility.HtmlEncode(_options.CurrentValue.PageTitle)}} &middot; Index of /{{encodedPath}}</title>
 				</head>
 				<body>
 				<header>
-					<h1>Index of /{{rootRelativePath.Replace("/", "<wbr>/")}}</h1>
+					<h1>Index of /{{encodedPath.Replace("/", "<wbr>/")}}</h1>
 				</header>
 				<main>
 					<table>
@@ -113,7 +116,7 @@ namespace SimpleCDN.Services.Implementations
 				if (name.StartsWith('.') && !_options.CurrentValue.ShowDotFiles)
 					continue;
 
-				AppendRow(sb, name + "/", name, "folder.svg", -1, subDirectory.LastWriteTimeUtc);
+				AppendRow(sb, Uri.EscapeDataString(name) + "/", name, "folder.svg", -1, subDirectory.LastWriteTimeUtc);
 				rowsAdded++;
 			}
 			return rowsAdded;
@@ -129,22 +132,25 @@ namespace SimpleCDN.Services.Implementations
 				if (name.StartsWith('.') && !_options.CurrentValue.ShowDotFiles)
 					continue;
 
-				AppendRow(sb, name, name, "file.svg", file.Length, file.LastWriteTimeUtc);
+				AppendRow(sb, Uri.EscapeDataString(name), name, "file.svg", file.Length, file.LastWriteTimeUtc);
 				rowsAdded++;
 			}
 
 			return rowsAdded;
 		}
 
+		// href: the link target, relative to the current directory. Must already be URL-encoded.
+		// name: the text to show. Will be HTML-encoded here.
 		private void AppendRow(StringBuilder index, string href, string name, string iconName, long size, DateTimeOffset lastModified)
 		{
 			var iconPath = _context.GetSystemFilePath(iconName);
 
 			index.Append("<tr>");
 			index.AppendFormat("""<td class="col-icon"><img src="{0}" /></td>""", HttpUtility.HtmlAttributeEncode(iconPath));
-			index.AppendFormat("""<td class="col-name"><a href="./{0}">{1}</a></td>""", HttpUtility.HtmlAttributeEncode(href), name);
+			index.AppendFormat("""<td class="col-name"><a href="./{0}">{1}</a></td>""", HttpUtility.HtmlAttributeEncode(href), HttpUtility.HtmlEncode(name));
 			index.AppendFormat("""<td class="col-size">{0}</td>""", size < 0 ? "-" : size.FormatByteCount());
-			index.AppendFormat("""<td class="col-date">{0}</td>""", lastModified.ToString("dd/MM/yyyy HH:mm"));
+			// invariant culture: otherwise the "/" separators follow the server's locale
+			index.AppendFormat("""<td class="col-date">{0}</td>""", lastModified.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture));
 			index.Append("</tr>");
 		}
 

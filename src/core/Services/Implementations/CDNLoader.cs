@@ -44,6 +44,15 @@ namespace SimpleCDN.Services.Implementations
 
 			var filesystemPath = Path.Join(_options.CurrentValue.DataRoot.AsSpan(), pathSpan);
 
+			if (!IsWithinDataRoot(_options.CurrentValue.DataRoot, filesystemPath))
+			{
+				// Normalize() already removes ".." segments; this is a second line of defense
+				// in case a path still resolves to somewhere outside the data root
+				if (_logger.IsEnabled(LogLevel.Warning))
+					_logger.LogWarning("Denying access to '{path}', which resolves to outside the data root.", path.ForLog());
+				return null;
+			}
+
 			if (!_options.CurrentValue.AllowDotFileAccess && _fs.IsDotFile(filesystemPath))
 			{
 				if (_logger.IsEnabled(LogLevel.Debug))
@@ -64,6 +73,28 @@ namespace SimpleCDN.Services.Implementations
 			}
 
 			return GetRegularFile(filesystemPath, pathSpan);
+		}
+
+		/// <summary>
+		/// Checks that <paramref name="filesystemPath"/>, once fully resolved, is the data root or lies inside it.
+		/// </summary>
+		internal static bool IsWithinDataRoot(string dataRoot, string filesystemPath)
+		{
+			string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataRoot));
+			string full = Path.GetFullPath(filesystemPath);
+
+			StringComparison comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+				? StringComparison.OrdinalIgnoreCase
+				: StringComparison.Ordinal;
+
+			if (!full.StartsWith(root, comparison))
+				return false;
+
+			// "/data" must not match "/data-other", and a root of "/" (or "C:\") already ends with a separator
+			return full.Length == root.Length
+				|| Path.EndsInDirectorySeparator(root)
+				|| full[root.Length] == Path.DirectorySeparatorChar
+				|| full[root.Length] == Path.AltDirectorySeparatorChar;
 		}
 
 		private CDNFile? GetJsonIndexFile(string absolutePath, ReadOnlySpan<char> requestPath)
