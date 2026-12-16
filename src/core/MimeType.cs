@@ -76,6 +76,78 @@
 		/// <summary>
 		/// Unknown mime type.
 		/// </summary>
-		Unknown
+		Unknown,
+
+		// NOTE: the numeric values are stored in cache entries (also in shared caches like Redis),
+		// so new members must always be added at the end, and existing members must never be reordered.
+
+		/// <summary>
+		/// JavaScript mime type (also used for ES modules).
+		/// </summary>
+		JavaScript,
+		/// <summary>
+		/// XML mime type.
+		/// </summary>
+		XML,
+		/// <summary>
+		/// PDF document mime type.
+		/// </summary>
+		PDF,
+		/// <summary>
+		/// WebAssembly mime type.
+		/// </summary>
+		WASM,
+		/// <summary>
+		/// AVIF image mime type.
+		/// </summary>
+		AVIF,
+		/// <summary>
+		/// BMP image mime type.
+		/// </summary>
+		BMP,
+		/// <summary>
+		/// MP4 video mime type.
+		/// </summary>
+		MP4,
+		/// <summary>
+		/// WebM video mime type.
+		/// </summary>
+		WebM,
+		/// <summary>
+		/// MP3 audio mime type.
+		/// </summary>
+		MP3,
+		/// <summary>
+		/// Ogg audio mime type.
+		/// </summary>
+		OGG,
+		/// <summary>
+		/// WAV audio mime type.
+		/// </summary>
+		WAV,
+		/// <summary>
+		/// FLAC audio mime type.
+		/// </summary>
+		FLAC,
+		/// <summary>
+		/// ZIP archive mime type.
+		/// </summary>
+		ZIP,
+		/// <summary>
+		/// CSV text mime type.
+		/// </summary>
+		CSV,
+		/// <summary>
+		/// YAML text mime type.
+		/// </summary>
+		YAML,
+		/// <summary>
+		/// Web app manifest mime type.
+		/// </summary>
+		WebManifest,
+		/// <summary>
+		/// Source map mime type. Source maps are JSON documents.
+		/// </summary>
+		SourceMap,
 	}
 }
