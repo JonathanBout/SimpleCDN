@@ -71,7 +71,7 @@ namespace SimpleCDN.Services.Implementations
 			var requestPathString = requestPath.ToString();
 			DateTimeOffset lastModified = _fs.GetLastModified(absolutePath);
 
-			if (_cache.TryGetValue(requestPathString, out CachedFile? cachedFile) && cachedFile.LastModified > lastModified)
+			if (_cache.TryGetValue(requestPathString, out CachedFile? cachedFile) && cachedFile.LastModified >= lastModified)
 				return new CDNFile(cachedFile.Content, MediaTypeNames.Application.Json, cachedFile.LastModified, cachedFile.Compression);
 
 			var index = _indexGenerator.GenerateIndexJson(absolutePath, requestPathString);
@@ -81,7 +81,7 @@ namespace SimpleCDN.Services.Implementations
 				return null;
 			}
 
-			_cache.CacheFile(Path.Combine(requestPathString, "index.json"), index, index.Length, lastModified, MimeType.JSON, CompressionAlgorithm.None);
+			_cache.CacheFile(requestPathString, index, index.Length, lastModified, MimeType.JSON, CompressionAlgorithm.None);
 
 			return new CDNFile(index, MimeType.JSON.ToContentTypeString(), lastModified, CompressionAlgorithm.None);
 		}
@@ -116,8 +116,10 @@ namespace SimpleCDN.Services.Implementations
 				return GetRegularFile(absoluteIndexHtml, Path.Join(requestPath, "index.html"));
 
 			var requestPathString = requestPath.ToString();
+			DateTimeOffset lastModified = _fs.GetLastModified(absolutePath);
 
-			if (_cache.TryGetValue(requestPathString, out CachedFile? cachedFile) && cachedFile.LastModified > _fs.GetLastModified(absolutePath))
+			// the cached entry carries the modification time it was created from, so an equal time means it is still fresh
+			if (_cache.TryGetValue(requestPathString, out CachedFile? cachedFile) && cachedFile.LastModified >= lastModified)
 				return new CDNFile(cachedFile.Content, cachedFile.MimeType.ToContentTypeString(), cachedFile.LastModified, cachedFile.Compression);
 
 			var index = _indexGenerator.GenerateIndex(absolutePath, requestPathString);
@@ -125,9 +127,9 @@ namespace SimpleCDN.Services.Implementations
 			if (index is null)
 				return null;
 
-			_cache.CacheFile(requestPathString, index, index.Length, _fs.GetLastModified(absolutePath), MimeType.HTML, CompressionAlgorithm.None);
+			_cache.CacheFile(requestPathString, index, index.Length, lastModified, MimeType.HTML, CompressionAlgorithm.None);
 
-			return new CDNFile(index, MimeType.HTML.ToContentTypeString(), _fs.GetLastModified(absolutePath), CompressionAlgorithm.None);
+			return new CDNFile(index, MimeType.HTML.ToContentTypeString(), lastModified, CompressionAlgorithm.None);
 		}
 
 		/// <summary>
@@ -141,12 +143,14 @@ namespace SimpleCDN.Services.Implementations
 			var requestPathString = requestPath.ToString();
 
 			long size = _fs.GetSize(absolutePath);
+			DateTimeOffset lastModified = _fs.GetLastModified(absolutePath);
 
 			bool canLoadIntoArray = _cache.CanCache(size);
 
+			// the cached entry carries the modification time it was created from, so an equal time means it is still fresh
 			if (canLoadIntoArray
 				&& _cache.TryGetValue(requestPathString, out CachedFile? cachedFile)
-				&& cachedFile.LastModified > _fs.GetLastModified(absolutePath))
+				&& cachedFile.LastModified >= lastModified)
 			{
 				return new CDNFile(cachedFile.Content, cachedFile.MimeType.ToContentTypeString(), cachedFile.LastModified, cachedFile.Compression);
 			}
@@ -157,14 +161,18 @@ namespace SimpleCDN.Services.Implementations
 			{
 				if (_logger.IsEnabled(LogLevel.Debug))
 					_logger.LogDebug("File '{path}' is too big to load into memory, streaming instead", requestPath.ForLog());
-				return new BigCDNFile(absolutePath, mediaType.ToContentTypeString(), _fs.GetLastModified(absolutePath), CompressionAlgorithm.None);
+				return new BigCDNFile(absolutePath, mediaType.ToContentTypeString(), lastModified, CompressionAlgorithm.None);
 			}
 
-			var content = _fs.LoadIntoArray(absolutePath);
+			if (_fs.LoadIntoArray(absolutePath) is not byte[] content)
+			{
+				// the file disappeared or could not be read; don't serve (or cache) an empty response
+				return null;
+			}
 
-			_cache.CacheFile(requestPathString, content, content.Length, _fs.GetLastModified(absolutePath), mediaType, CompressionAlgorithm.None);
+			_cache.CacheFile(requestPathString, content, content.Length, lastModified, mediaType, CompressionAlgorithm.None);
 
-			return new CDNFile(content, mediaType.ToContentTypeString(), _fs.GetLastModified(absolutePath), CompressionAlgorithm.None);
+			return new CDNFile(content, mediaType.ToContentTypeString(), lastModified, CompressionAlgorithm.None);
 		}
 	}
 }

@@ -9,7 +9,7 @@ namespace SimpleCDN.Tests.Mocks
 
 		public IDistributedCache Implementation => this;
 
-		public byte[]? Get(string key) => Values[key];
+		public byte[]? Get(string key) => Values.GetValueOrDefault(key);
 		public Task<byte[]?> GetAsync(string key, CancellationToken token = default)
 		{
 			if (token.IsCancellationRequested) return Task.FromCanceled<byte[]?>(token);

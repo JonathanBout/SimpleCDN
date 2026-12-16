@@ -88,6 +88,19 @@ namespace SimpleCDN.Tests.Unit
 		}
 
 		[Test]
+		public async Task Test_ZeroMaxAge_NeverExpires()
+		{
+			// a MaxAge of zero means "no expiration", not "expire immediately"
+			InMemoryCache cache = CreateCache(configureCache: options => options.MaxAge = TimeSpan.Zero);
+
+			cache.Set("/hello.txt", Encoding.UTF8.GetBytes("Hello, World!"), new DistributedCacheEntryOptions());
+
+			await Task.Delay(TimeSpan.FromMilliseconds(500));
+
+			Assert.That(cache.Get("/hello.txt"), Is.Not.Null);
+		}
+
+		[Test]
 		public async Task Test_OldItems_AreEvicted()
 		{
 			var maxAge = TimeSpan.FromSeconds(1);

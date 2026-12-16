@@ -60,7 +60,7 @@ namespace SimpleCDN.Tests.Unit
 			File.WriteAllText(filePath, fileContent, Encoding.ASCII);
 
 			var file = reader.LoadIntoArray(filePath);
-			var actualContent = Encoding.ASCII.GetString(file);
+			var actualContent = Encoding.ASCII.GetString(file!);
 
 			using (Assert.EnterMultipleScope())
 			{

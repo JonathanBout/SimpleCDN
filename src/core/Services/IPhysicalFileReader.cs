@@ -45,8 +45,8 @@
 		/// Loads the file at the specified path into a byte array.
 		/// </summary>
 		/// <param name="path">The path of the file.</param>
-		/// <returns>A byte array containing the file's contents.</returns>
-		byte[] LoadIntoArray(string path);
+		/// <returns>A byte array containing the file's contents, or <see langword="null"/> if the file could not be read.</returns>
+		byte[]? LoadIntoArray(string path);
 
 		/// <summary>
 		/// Opens the file at the specified path as a stream.

@@ -57,7 +57,13 @@ namespace SimpleCDN.Tests.Mocks
 			return sections.Any(s => s.StartsWith('.'));
 		}
 
-		public byte[] LoadIntoArray(string path) => GetFile(path) is MockFile f ? f.Content : [];
+		public int LoadIntoArrayCalls { get; private set; }
+
+		public byte[]? LoadIntoArray(string path)
+		{
+			LoadIntoArrayCalls++;
+			return GetFile(path)?.Content;
+		}
 		public Stream OpenFile(string path) => GetFile(path) is MockFile f ? new MemoryStream(f.Content) : Stream.Null;
 
 		private MockFile? GetFile(string path)
