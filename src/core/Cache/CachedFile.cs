@@ -154,7 +154,11 @@ namespace SimpleCDN.Cache
 
 			offset += sizeof(int);
 
-			var compression = CompressionAlgorithm.FromId(BinaryPrimitives.ReadUInt32LittleEndian(bytes[offset..]));
+			if (!CompressionAlgorithm.TryFromId(BinaryPrimitives.ReadUInt32LittleEndian(bytes[offset..]), out CompressionAlgorithm compression))
+			{
+				// compressed with an algorithm this build doesn't support: treat it as a cache miss
+				return null;
+			}
 
 			offset += sizeof(uint);
 

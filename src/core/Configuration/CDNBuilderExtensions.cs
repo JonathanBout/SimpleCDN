@@ -44,6 +44,9 @@ namespace SimpleCDN.Configuration
 			services.AddSingleton<ICompressor, BrotliCompressor>();
 			services.AddSingleton<ICompressor, GZipCompressor>();
 			services.AddSingleton<ICompressor, DeflateCompressor>();
+#if NET11_0_OR_GREATER
+			services.AddSingleton<ICompressor, ZstandardCompressor>();
+#endif
 
 			services.AddOptionsWithValidateOnStart<CDNConfiguration>()
 				.Validate<ILogger<CDNConfiguration>>(static (config, logger) => config.Validate(logger), InvalidConfigurationMessage);
