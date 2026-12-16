@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Http.Headers;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
 using SimpleCDN.Configuration;
@@ -32,7 +33,7 @@ namespace SimpleCDN.Endpoints
 			builder.MapGet(GlobalConstants.SystemFilesRelativePath + "/server/cache", (ICacheManager cache) => cache.GetDebugView());
 
 #endif
-			builder.MapGet($"{{*{GlobalConstants.CDNRouteValueKey}}}",
+			builder.MapMethods($"{{*{GlobalConstants.CDNRouteValueKey}}}", [HttpMethods.Get, HttpMethods.Head],
 			([FromRoute(Name = GlobalConstants.CDNRouteValueKey)] string? route,
 				ICDNLoader loader,
 				HttpContext ctx,
@@ -59,40 +60,18 @@ namespace SimpleCDN.Endpoints
 
 				try
 				{
-					var acceptedEncodings = ctx.Request.Headers.AcceptEncoding.ToString().Split(',', StringSplitOptions.TrimEntries);
-
-					var preferredAlgorithm = CompressionAlgorithm.MostPreferred(PerformancePreference.None, acceptedEncodings);
+					RequestHeaders requestHeaders = ctx.Request.GetTypedHeaders();
+					IList<StringWithQualityHeaderValue> acceptEncoding = requestHeaders.AcceptEncoding;
 
 					if (loader.GetFile(route) is CDNFile file)
 					{
 						if (file is RedirectCDNFile redirect)
 						{
-							string basePath = ctx.Request.Path.ToString();
-
-							if (route.Length > 0)
-							{
-								basePath = basePath.Replace(route, "", StringComparison.Ordinal);
-
-								if (basePath.EndsWith('/'))
-								{
-									basePath = basePath[..^1];
-								}
-							}
-
-							string fullDestination;
-							if (redirect.Destination.StartsWith('/'))
-							{
-								fullDestination = basePath + redirect.Destination;
-							} else
-							{
-								fullDestination = basePath + "/" + redirect.Destination;
-							}
-							return Results.Redirect(fullDestination, redirect.Permanent);
+							return Results.Redirect(GetRedirectDestination(ctx.Request, route, redirect.Destination), redirect.Permanent);
 						}
 
-						IList<MediaTypeHeaderValue> typedAccept = ctx.Request.GetTypedHeaders().Accept;
 						// check if the client accepts the file's media type
-						if (typedAccept.Count > 0 && !typedAccept.ContainsMediaType(file.MediaType))
+						if (!ContentNegotiation.AcceptsMediaType(requestHeaders.Accept, file.MediaType))
 						{
 							return Results.StatusCode(StatusCodes.Status406NotAcceptable);
 						}
@@ -102,15 +81,21 @@ namespace SimpleCDN.Endpoints
 							return Results.File(bigFile.FilePath, bigFile.MediaType, lastModified: bigFile.LastModified, enableRangeProcessing: true);
 						}
 
+						// the response body depends on Accept-Encoding, so shared caches (proxies, CDNs in front of us)
+						// must not hand a compressed response to a client that didn't ask for it
+						ctx.Response.Headers.Vary = HeaderNames.AcceptEncoding;
+
 						byte[] bytes = file.Content;
 						CompressionAlgorithm algorithm = file.Compression;
 
-						if (algorithm != CompressionAlgorithm.None && !acceptedEncodings.Contains(algorithm.HttpName))
+						if (!ContentNegotiation.Accepts(acceptEncoding, algorithm))
 						{
 							// client doesn't accept the file's compression algorithm
 							bytes = compressionManager.Decompress(algorithm, bytes);
 							algorithm = CompressionAlgorithm.None;
 						}
+
+						CompressionAlgorithm preferredAlgorithm = ContentNegotiation.SelectEncoding(acceptEncoding);
 
 						if (algorithm == CompressionAlgorithm.None
 							&& preferredAlgorithm != CompressionAlgorithm.None
@@ -144,6 +129,27 @@ namespace SimpleCDN.Endpoints
 			});
 
 			return builder;
+		}
+
+		/// <summary>
+		/// Builds the absolute URL path to redirect to, for a <paramref name="destination"/> relative to the CDN root.
+		/// </summary>
+		/// <param name="request">The current request.</param>
+		/// <param name="route">The part of the request path that is relative to the CDN root.</param>
+		/// <param name="destination">The redirect destination, relative to the CDN root.</param>
+		internal static string GetRedirectDestination(HttpRequest request, string route, string destination)
+		{
+			// the CDN root is the request path without the CDN-relative route at its end
+			// (the CDN may be mapped under a prefix, or the app may run under a path base)
+			string requestPath = request.Path.Value ?? "";
+			string cdnRoot = route.Length > 0 && requestPath.EndsWith(route, StringComparison.Ordinal)
+				? requestPath[..^route.Length]
+				: requestPath;
+
+			string fullDestination = request.PathBase.Value + cdnRoot.TrimEnd('/') + "/" + destination.TrimStart('/');
+
+			// never produce a protocol-relative URL like //example.com, which would redirect to another host
+			return "/" + fullDestination.TrimStart('/');
 		}
 	}
 }
