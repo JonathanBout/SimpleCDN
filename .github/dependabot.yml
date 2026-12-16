@@ -14,6 +14,12 @@ updates:
       # ILCompiler must match the project's target framework (net11.0)
       - dependency-name: "Microsoft.DotNet.ILCompiler"
         update-types: ["version-update:semver-major"]
+  # keeps the SDK in global.json on the latest patch: the SDK decides which runtime
+  # (with its security fixes) gets compiled into the native AOT binary
+  - package-ecosystem: "dotnet-sdk"
+    directory: "/"
+    schedule:
+      interval: "weekly"
   - package-ecosystem: "docker"
     directory: "/src/standalone"
     schedule:
