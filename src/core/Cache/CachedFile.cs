@@ -1,5 +1,6 @@
 ﻿using SimpleCDN.Helpers;
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 
 namespace SimpleCDN.Cache
 {
@@ -9,6 +10,28 @@ namespace SimpleCDN.Cache
 	public class CachedFile
 	{
 		private int _size;
+		private byte[]? _content;
+		private ReadOnlyMemory<byte> _contentMemory;
+
+		/// <summary>
+		/// Creates an empty <see cref="CachedFile"/>; set its required members with an object initializer.
+		/// </summary>
+		public CachedFile() { }
+
+		/// <summary>
+		/// Creates a <see cref="CachedFile"/> whose content is a slice of a larger buffer, without copying it.
+		/// </summary>
+#pragma warning disable CS8618 // Content is derived from ContentMemory on first use, so it is never null
+		[SetsRequiredMembers]
+		internal CachedFile(ReadOnlyMemory<byte> content, int size, MimeType mimeType, DateTimeOffset lastModified, CompressionAlgorithm compression)
+		{
+			_contentMemory = content;
+			Compression = compression;
+			Size = size;
+			MimeType = mimeType;
+			LastModified = lastModified;
+		}
+#pragma warning restore CS8618
 
 		/// <summary>
 		/// The compression algorithm used to compress the content.
@@ -24,7 +47,7 @@ namespace SimpleCDN.Cache
 			{
 				if (Compression == CompressionAlgorithm.None || _size <= 0)
 				{
-					return Content.Length;
+					return _contentMemory.Length;
 				}
 
 				return _size;
@@ -38,7 +61,33 @@ namespace SimpleCDN.Cache
 		/// <summary>
 		/// The content of the file, compressed with <see cref="Compression"/>.
 		/// </summary>
-		public required byte[] Content { get; set; }
+		/// <remarks>
+		/// Prefer <see cref="ContentMemory"/>: when the content is a slice of a larger buffer (for example the cache entry it
+		/// was read from), reading this property copies it into a new array, once.
+		/// </remarks>
+		public required byte[] Content
+		{
+			get => _content ??= _contentMemory.AsArray();
+			set
+			{
+				_content = value;
+				_contentMemory = value;
+			}
+		}
+
+		/// <summary>
+		/// The content of the file, compressed with <see cref="Compression"/>, without copying it.
+		/// When <see cref="Content"/> was set to an array, this refers to that same array.
+		/// </summary>
+		public ReadOnlyMemory<byte> ContentMemory
+		{
+			get => _contentMemory;
+			set
+			{
+				_contentMemory = value;
+				_content = null;
+			}
+		}
 
 		/// <summary>
 		/// The MIME type of the content detected by SimpleCDN based on the file extension.
@@ -71,7 +120,7 @@ namespace SimpleCDN.Cache
 		/// <summary>
 		/// Gets the serialized size of this <see cref="CachedFile"/>.
 		/// </summary>
-		private int SerializedSize => GetSerializedSize(Content.Length);
+		private int SerializedSize => GetSerializedSize(_contentMemory.Length);
 
 		/// <summary>
 		/// Serializes this <see cref="CachedFile"/> to a new <see cref="byte"/>[].
@@ -106,7 +155,7 @@ namespace SimpleCDN.Cache
 			var offset = 0;
 
 			// write content size
-			BinaryPrimitives.WriteInt32LittleEndian(bytes[offset..], Content.Length);
+			BinaryPrimitives.WriteInt32LittleEndian(bytes[offset..], _contentMemory.Length);
 
 			offset += sizeof(int);
 
@@ -116,9 +165,9 @@ namespace SimpleCDN.Cache
 			offset += sizeof(uint);
 
 			// write content
-			Content.CopyTo(bytes[offset..]);
+			_contentMemory.Span.CopyTo(bytes[offset..]);
 
-			offset += Content.Length;
+			offset += _contentMemory.Length;
 
 			// write uncompressed size
 			BinaryPrimitives.WriteInt32LittleEndian(bytes[offset..], Size);
@@ -136,8 +185,15 @@ namespace SimpleCDN.Cache
 			return offset + sizeof(long);
 		}
 
-		internal static CachedFile? FromBytes(ReadOnlySpan<byte> bytes)
+		/// <summary>
+		/// Reads a <see cref="CachedFile"/> from its serialized form. The content is not copied:
+		/// <see cref="ContentMemory"/> refers to the slice of <paramref name="memory"/> that holds it,
+		/// so <paramref name="memory"/> must not be changed afterwards.
+		/// </summary>
+		internal static CachedFile? FromBytes(ReadOnlyMemory<byte> memory)
 		{
+			ReadOnlySpan<byte> bytes = memory.Span;
+
 			if (bytes.Length < sizeof(int))
 			{
 				return null;
@@ -147,7 +203,7 @@ namespace SimpleCDN.Cache
 
 			var contentSize = BinaryPrimitives.ReadInt32LittleEndian(bytes[offset..]);
 
-			if (bytes.Length < GetSerializedSize(contentSize))
+			if (contentSize < 0 || bytes.Length < GetSerializedSize(contentSize))
 			{
 				return null;
 			}
@@ -162,9 +218,9 @@ namespace SimpleCDN.Cache
 
 			offset += sizeof(uint);
 
-			var content = bytes[offset..(offset + contentSize)].ToArray();
+			ReadOnlyMemory<byte> content = memory.Slice(offset, contentSize);
 
-			offset += content.Length;
+			offset += contentSize;
 
 			var realSize = BinaryPrimitives.ReadInt32LittleEndian(bytes[offset..]);
 
@@ -176,14 +232,7 @@ namespace SimpleCDN.Cache
 
 			var lastModified = new DateTimeOffset(BinaryPrimitives.ReadInt64LittleEndian(bytes[offset..]), TimeSpan.Zero);
 
-			return new()
-			{
-				Compression = compression,
-				Content = content,
-				MimeType = mimeType,
-				LastModified = lastModified,
-				Size = realSize
-			};
+			return new CachedFile(content, realSize, mimeType, lastModified, compression);
 		}
 	}
 }

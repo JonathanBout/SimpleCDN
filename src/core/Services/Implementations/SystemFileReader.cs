@@ -40,7 +40,7 @@ namespace SimpleCDN.Services.Implementations
 			{
 				if (_logger.IsEnabled(LogLevel.Debug))
 					_logger.LogDebug("Serving system file '{path}' from cache", requestPathString);
-				return new CDNFile(cachedFile.Content, cachedFile.MimeType.ToContentTypeString(), cachedFile.LastModified, cachedFile.Compression);
+				return new CDNFile(cachedFile.ContentMemory, cachedFile.MimeType.ToContentTypeString(), cachedFile.LastModified, cachedFile.Compression);
 			}
 
 			CompressionAlgorithm compression = CompressionAlgorithm.None;

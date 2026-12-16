@@ -197,6 +197,24 @@ namespace SimpleCDN.Tests.Integration
 		}
 
 		[Fact]
+		public async Task Test_RangeRequest_ReturnsPartialContent()
+		{
+			HttpClient client = _webApplicationFactory.CreateClient();
+
+			// twice: the second response is served straight from the cached buffer
+			for (int i = 0; i < 2; i++)
+			{
+				var request = new HttpRequestMessage(HttpMethod.Get, "/test.txt");
+				request.Headers.Range = new RangeHeaderValue(6, 10);
+
+				HttpResponseMessage response = await client.SendAsync(request);
+
+				Assert.Equal(HttpStatusCode.PartialContent, response.StatusCode);
+				Assert.Equal(TEXT_FILE_CONTENT[6..11], await response.Content.ReadAsStringAsync());
+			}
+		}
+
+		[Fact]
 		public async Task Test_Response_VariesOnAcceptEncoding()
 		{
 			HttpClient client = _webApplicationFactory.CreateClient();

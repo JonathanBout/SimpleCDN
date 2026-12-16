@@ -189,18 +189,19 @@ namespace SimpleCDN.Services.Implementations
 			// 1. the compressed variant, if we made it before
 			if (compress && TryGetFresh(variantKey, lastModified, out CachedFile? variant) && variant.Compression == encoding)
 			{
-				return new CDNFile(variant.Content, mimeType.ToContentTypeString(), variant.LastModified, variant.Compression);
+				return new CDNFile(variant.ContentMemory, mimeType.ToContentTypeString(), variant.LastModified, variant.Compression);
 			}
 
-			// 2. the uncompressed content, from the cache or from its source
-			byte[] content;
+			// 2. the uncompressed content, from the cache or from its source.
+			// A cache hit refers to the cached buffer itself (no copy), so it must never be changed.
+			ReadOnlyMemory<byte> content;
 			if (TryGetFresh(cacheKey, lastModified, out CachedFile? cached) && cached.Compression == CompressionAlgorithm.None)
 			{
-				content = cached.Content;
+				content = cached.ContentMemory;
 			} else if (produce() is byte[] produced)
 			{
 				content = produced;
-				_cache.CacheFile(cacheKey, content, content.Length, lastModified, mimeType, CompressionAlgorithm.None);
+				_cache.CacheFile(cacheKey, produced, produced.Length, lastModified, mimeType, CompressionAlgorithm.None);
 			} else
 			{
 				return null;
@@ -223,11 +224,11 @@ namespace SimpleCDN.Services.Implementations
 			return _cache.TryGetValue(key, out file) && file.LastModified >= lastModified;
 		}
 
-		private bool TryCompress(CompressionAlgorithm encoding, byte[] content, [NotNullWhen(true)] out byte[]? compressed)
+		private bool TryCompress(CompressionAlgorithm encoding, ReadOnlyMemory<byte> content, [NotNullWhen(true)] out byte[]? compressed)
 		{
 			// the compression manager compresses in-place, and the content may be shared (for example with the cache),
 			// so compress a copy
-			var copy = (byte[])content.Clone();
+			byte[] copy = content.ToArray();
 
 			if (_compressionManager.Compress(encoding, copy, out int newLength))
 			{
