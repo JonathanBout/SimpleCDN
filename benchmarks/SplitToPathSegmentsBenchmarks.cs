@@ -6,7 +6,8 @@ namespace SimpleCDN.Benchmarks
 {
 	[MemoryDiagnoser(false)]
 	[SimpleJob(RuntimeMoniker.Net10_0, baseline: true)]
-    public class SplitToPathSegmentsBenchmarks
+	[SimpleJob(RuntimeMoniker.Net11_0)]
+	public class SplitToPathSegmentsBenchmarks
 	{
 		public string[] Paths { get; } = [
 				"/a/very/long/path/../path/with/./segments/and/..",
@@ -16,7 +17,7 @@ namespace SimpleCDN.Benchmarks
 
 		[Benchmark]
 		[ArgumentsSource(nameof(Paths))]
-		public IEnumerable<Range> SplitToPathSegments(ReadOnlySpan<char> path)
+		public ICollection<Range> SplitToPathSegments(ReadOnlySpan<char> path)
 		{
 			return path.SplitToPathSegments();
 		}
