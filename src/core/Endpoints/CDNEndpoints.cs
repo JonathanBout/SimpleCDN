@@ -89,13 +89,14 @@ namespace SimpleCDN.Endpoints
 						// must not hand a compressed response to a client that didn't ask for it
 						ctx.Response.Headers.Vary = HeaderNames.AcceptEncoding;
 
-						byte[] bytes = file.Content;
+						// the content may be the cached buffer itself: send it as-is, without copying it
+						ReadOnlyMemory<byte> content = file.ContentMemory;
 						CompressionAlgorithm algorithm = file.Compression;
 
 						if (!ContentNegotiation.Accepts(acceptEncoding, algorithm))
 						{
 							// client doesn't accept the file's compression algorithm
-							bytes = compressionManager.Decompress(algorithm, bytes);
+							content = compressionManager.Decompress(algorithm, content.Span);
 							algorithm = CompressionAlgorithm.None;
 						}
 
@@ -105,10 +106,10 @@ namespace SimpleCDN.Endpoints
 							ctx.Response.Headers.ContentEncoding = algorithm.HttpName;
 						}
 
-						return Results.File(bytes, file.MediaType,
+						return Results.Bytes(content, file.MediaType,
 							enableRangeProcessing: true,
 							lastModified: file.LastModified,
-							entityTag: CreateEntityTag(file.LastModified, bytes.Length, algorithm));
+							entityTag: CreateEntityTag(file.LastModified, content.Length, algorithm));
 					}
 				} catch (Exception ex)
 				{
